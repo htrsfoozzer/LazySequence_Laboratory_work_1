@@ -1,5 +1,0 @@
-C:/Users/leopo/CLionProjects/3sem/laba3.1/cmake-build-debug/CMakeFiles/cliMi.dir
-C:/Users/leopo/CLionProjects/3sem/laba3.1/cmake-build-debug/CMakeFiles/cliPi.dir
-C:/Users/leopo/CLionProjects/3sem/laba3.1/cmake-build-debug/CMakeFiles/tests.dir
-C:/Users/leopo/CLionProjects/3sem/laba3.1/cmake-build-debug/CMakeFiles/edit_cache.dir
-C:/Users/leopo/CLionProjects/3sem/laba3.1/cmake-build-debug/CMakeFiles/rebuild_cache.dir
