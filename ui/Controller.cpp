@@ -1,0 +1,120 @@
+#include "Controller.h"
+
+void printHelp() {
+    std::cout << "+---------------------------------------------------------------------+" << std::endl;
+    std::cout << "|                           Markov Machine                            |" << std::endl;
+    std::cout << "+---------------------------------------------------------------------+" << std::endl;
+    std::cout << "| help: prints documentation                                          |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| set <tape>: set new tape for Markov machine                         |" << std::endl;
+    std::cout << "|   usage: set <string>                                               |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| clear: reset Markov machine (clear rules and tape)                  |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| execute: run Markov machine until no rules can be applied           |" << std::endl;
+    std::cout << "|   optional: -o (show step-by-step execution)                        |" << std::endl;
+    std::cout << "|   usage: execute [-o]                                               |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| nextStep: execute one step of Markov machine                        |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| addRule: add new rule to Markov machine                             |" << std::endl;
+    std::cout << "|   required: -p <pattern> -r <replacement>                           |" << std::endl;
+    std::cout << "|   optional: -t (terminal rule)                                      |" << std::endl;
+    std::cout << "|   usage: addRule -p <pattern> -r <replacement> [-t]                 |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| showRules: display all current rules                                |" << std::endl;
+    std::cout << "|                                                                     |" <<std::endl;
+    std::cout << "| currentTape: show current state of the tape                         |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| exit: quit the program                                              |" << std::endl;
+    std::cout << "+---------------------------------------------------------------------+" << std::endl;
+}
+// todo a aaa что-то не то
+CommandState Controller::set(Command &command) {
+    try {
+        std::string tape = command.optional.get(0);
+        machine.set(tape);
+        return CommandState::SUCCESS;
+    } catch (Exception &e) {
+        return CommandState::WRONG_SYNTAX;
+    }
+}
+
+CommandState Controller::addRule(Command &command) {
+    try {
+        if (command.optional.get(0) != "-p") {
+            return CommandState::WRONG_SYNTAX;
+        }
+        if (command.optional.get(2) != "-r") {
+            return CommandState::WRONG_SYNTAX;
+        }
+
+        bool isTerminal = false;
+        try {
+            if (command.optional.get(4) == "-t") {
+                isTerminal = true;
+            }
+        } catch (Exception &e) {}
+
+        //-p 445 -r 66 -t
+        std::string pattern = command.optional.get(1);
+        std::string replace = command.optional.get(3);
+        if (pattern == "_l") pattern = "";
+        if (replace == "_l") replace = "";
+        Rule rule{pattern, replace, isTerminal};
+        machine.addRule(rule);
+        return CommandState::SUCCESS;
+    } catch (Exception &e) {
+        return CommandState::WRONG_SYNTAX;
+    }
+}
+CommandState Controller::showRules(Command &command) {
+    auto rules = machine.getRules();
+    std::cout << rules << "\n";
+    return CommandState::SUCCESS;
+}
+CommandState Controller::execute(Command &command) {
+    bool isOutput = command.optional.isContains("-o");
+    if(isOutput) {
+        machine.executeWithOutput();
+    } else {
+        machine.execute();
+    }
+    return CommandState::SUCCESS;
+}
+CommandState Controller::clear(Command &command) {
+    machine = MarkovMachine();
+    return CommandState::SUCCESS;
+}
+CommandState Controller::currentTape(Command &command)  {
+    std::cout << machine.getCurrent() << "\n";
+    return CommandState::SUCCESS;
+}
+
+CommandState Controller::nextStep(Command &command)  {
+    machine.nextStep();
+    return CommandState::SUCCESS;
+}
+
+CommandState Controller::executeCommand(Command &command) {
+    if (command.operation == "help") {
+        printHelp();
+    } else if (command.operation == "exit") {
+        state = UiState::Stopped;
+    } else if (command.operation == "set") {
+        return set(command);
+    } else if (command.operation == "addRule") {
+        return addRule(command);
+    } else if (command.operation == "showRules") {
+        return showRules(command);
+    } else if (command.operation == "execute") {
+        return execute(command);
+    } else if (command.operation == "clear") {
+        return clear(command);
+    } else if (command.operation == "currentTape") {
+        return currentTape(command);
+    } else if (command.operation == "nextStep") {
+        nextStep(command);
+    }
+    return SUCCESS;
+}
