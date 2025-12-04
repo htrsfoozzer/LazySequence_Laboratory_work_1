@@ -229,6 +229,10 @@ private:
             Optional<T> replaceValue = _replace->getOptional(replacePosition++);
             if (!replaceValue.hasValue()) {
                 replacePosition = 0;
+
+                if (isShouldReplace()) {
+                    return _replace->get(replacePosition++);
+                }
                 return _sequence->get(sequencePosition++);
             }
 
