@@ -33,7 +33,9 @@ private:
 
     CommandState currentTape(Command&);
 
-    CommandState nextStep(Command&);
+    CommandState setTapeLimit(Command &command);
+
+    CommandState tapeLimit(Command &command);
 };
 
 #endif //LABA4_CONTROLLER_H

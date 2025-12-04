@@ -4,14 +4,18 @@
 #include "../lazy/LazySequenceMiImpl.h"
 #include "MarkovExceptions.h"
 #include "Rule.h"
+#include "Result.h"
 #include <string>
-#include <stdexcept>
-#include <iostream>
+#include "../utils/exceptions/TapeLengthLimitReachedException.h"
 
 class MarkovMachineMiImpl {
 private:
     List<Rule> rules;
-    LazySequenceMiImpl<char> *currentTape;
+    ListSequence<char> initialTape;
+    size_t tapeLengthLimit = 2000;
+    bool isInitialized = false;
+
+    std::shared_ptr<LazySequenceMiImpl<char>> currentTape;
 
     std::string sequenceToString(LazySequenceMiImpl<char> seq) {
         std::string result;
@@ -23,76 +27,130 @@ private:
         return result;
     }
 
-    LazySequenceMiImpl<char> stringToSequence(const std::string& str) {
+    LazySequenceMiImpl<char> stringToSequence(const std::string &str) {
         ListSequence<char> initial;
-        for (char c : str) {
+        for (char c: str) {
             initial.append(c);
         }
         return LazySequenceMiImpl<char>(initial);
     }
 
+    void initialize() {
+        if (!isInitialized) {
+            currentTape = std::make_shared<LazySequenceMiImpl<char>>(initialTape);
+            for (auto &rule: rules) {
+                currentTape = currentTape->replace(stringToSequence(rule.pattern), stringToSequence(rule.replacement));
+            }
+            isInitialized = true;
+        }
+    }
+
 public:
     MarkovMachineMiImpl(const List<Rule> &rules) : rules(rules) {
-        currentTape = new LazySequenceMiImpl<char>();
+        currentTape = std::make_shared<LazySequenceMiImpl<char>>();
     }
 
     MarkovMachineMiImpl() : rules(List<Rule>()) {
-        currentTape = new LazySequenceMiImpl<char>();
+        currentTape = std::make_shared<LazySequenceMiImpl<char>>();
     }
 
     void addRule(Rule &rule) {
         rules.append(rule);
+        isInitialized = false;
     }
 
     std::string getCurrent() {
-        char item;
-        int i = -1;
-        while (item != '^') {
-            i++;
-            item = currentTape->get(i);
+        initialize();
+        std::string resultTape;
+        for (int i = 0; i < currentTape->getMaterializedCount(); i++) {
+            resultTape += currentTape->get(i);
         }
-        return sequenceToString(currentTape->getSubsequence(0, i - 1));
+        return resultTape;
     }
 
     List<Rule> getRules() const {
         return rules;
     }
 
-    void set(const std::string &input) {
-        delete currentTape;
-        currentTape = new LazySequenceMiImpl<char>();
-        for (const char &symbol : input) {
-            currentTape->append(symbol);
-        }
+    void setTapeLengthLimit(size_t limit) {
+        tapeLengthLimit = limit;
     }
 
-    std::string execute() {
-        for (auto &rule : rules) {
-            currentTape->replace(stringToSequence(rule.pattern), stringToSequence(rule.replacement));
+    void set(const std::string &input) {
+        initialTape = ListSequence<char>();
+        for (const char &c: input) {
+            initialTape.append(c);
         }
-        int i = 0;
+        isInitialized = false;
+    }
+
+    Result execute() {
+        initialize();
         try {
-            while (i < 20) {
-                currentTape->get(i);
-                i++;
-                std::string result = getCurrent();
-                std::cout << result << std::endl;
+            std::string prev = " ";
+
+            size_t tapeSymbolIndex = 0;
+            while (prev != getCurrent()) {
+                prev = getCurrent();
+                if (tapeSymbolIndex > tapeLengthLimit) {
+                    throw TapeLengthLimitReachedException();
+                }
+                Optional nextSymbol = currentTape->getOptional(tapeSymbolIndex++);
+                if (!nextSymbol.hasValue()) {
+                    throw FinishedException();
+                }
             }
             throw FinishedException();
-        } catch (const IndexOutOfRangeException& e) {
-            currentTape->append('^');
+
+        } catch (const FinishedException &e) {
             std::string result = getCurrent();
-            std::cout << "Result: " << result << std::endl;
-        } catch (const FinishedException& e) {
+            return Result::buildFinished(ListSequence({result}));
+        } catch (const TapeLengthLimitReachedException &e) {
             std::string result = getCurrent();
-            std::cout << "Result: " << result << std::endl;
+            return Result::buildTapeLimit(ListSequence({result}));
+        } catch (const Exception &e) {
+            std::string result = getCurrent();
+            return Result::buildInterrupted(ListSequence({result}));
         }
-        return getCurrent();
     }
 
-    std::string executeWithOutput() {
-        std::cout << "executeWithOutput is not implemented. Running without option -o execute..." << std::endl;
-        return execute();
+    Result executeWithOutput() {
+        initialize();
+        ListSequence<std::string> output{sequenceToString(*currentTape)};
+
+        try {
+            std::string prev = " ";
+
+            size_t tapeSymbolIndex = 0;
+            while (prev != getCurrent()) {
+                prev = getCurrent();
+                output.append(prev);
+
+                if (tapeSymbolIndex > tapeLengthLimit) {
+                    throw TapeLengthLimitReachedException();
+                }
+
+                Optional nextSymbol = currentTape->getOptional(tapeSymbolIndex++);
+                if (!nextSymbol.hasValue()) {
+                    throw FinishedException();
+                }
+            }
+            throw FinishedException();
+
+        } catch (const FinishedException &e) {
+            std::string result = getCurrent();
+            return Result::buildFinished(output);
+        } catch (const TapeLengthLimitReachedException &e) {
+            std::string result = getCurrent();
+            return Result::buildTapeLimit(output);
+        } catch (const Exception &e) {
+            std::string result = getCurrent();
+            return Result::buildInterrupted(output);
+        }
+    }
+
+    size_t getTapeLimit() const {
+        return tapeLengthLimit;
     }
 };
 

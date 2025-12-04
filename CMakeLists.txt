@@ -3,13 +3,13 @@ project(laba3_1)
 
 set(CMAKE_CXX_STANDARD 17)
 
-add_executable(cliMi
+add_executable(cliPi
         ui/cliPi.cpp
         ui/ControllerPiImpl.cpp
         utils/Optional.h
 )
 
-add_executable(cliPi
+add_executable(cliMi
         ui/cliMi.cpp
         ui/ControllerMiImpl.cpp
 )

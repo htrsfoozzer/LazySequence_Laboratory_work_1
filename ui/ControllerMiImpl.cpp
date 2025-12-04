@@ -75,11 +75,19 @@ CommandState ControllerMi::showRules(Command &command) {
 }
 CommandState ControllerMi::execute(Command &command) {
     bool isOutput = command.optional.isContains("-o");
-    if(isOutput) {
-        machine.executeWithOutput();
+    Result result;
+    if (isOutput) {
+        result = machine.executeWithOutput();
     } else {
-        machine.execute();
+        result = machine.execute();
     }
+
+    for (int step = 0; step < result.data.size() - 1; step++) {
+        std::cout << step << " - " << result.data[step];
+    }
+    std::cout << "Result: " << result.data.getLast() << std::endl;
+    std::cout << "Execution details: " << result.details << std::endl;
+
     return CommandState::SUCCESS;
 }
 CommandState ControllerMi::clear(Command &command) {
@@ -91,8 +99,14 @@ CommandState ControllerMi::currentTape(Command &command)  {
     return CommandState::SUCCESS;
 }
 
-CommandState ControllerMi::nextStep(Command &command)  {
-    // machine.nextStep();
+CommandState ControllerMi::setTapeLimit(Command &command) {
+    size_t limit = std::stoul(command.optional.get(0));
+    machine.setTapeLengthLimit(limit);
+    return CommandState::SUCCESS;
+}
+
+CommandState ControllerMi::tapeLimit(Command &command) {
+    std::cout << machine.getTapeLimit() << "\n";
     return CommandState::SUCCESS;
 }
 
@@ -113,8 +127,10 @@ CommandState ControllerMi::executeCommand(Command &command) {
         return clear(command);
     } else if (command.operation == "currentTape") {
         return currentTape(command);
-    } else if (command.operation == "nextStep") {
-        nextStep(command);
+    } else if (command.operation == "setTapeLimit") {
+        return setTapeLimit(command);
+    } else if (command.operation == "tapeLimit") {
+        return tapeLimit(command);
     }
     return SUCCESS;
 }
