@@ -1,0 +1,6 @@
+#ifndef TESTLAZYSEQUENCEMIIMPL_H
+#define TESTLAZYSEQUENCEMIIMPL_H
+
+void testLazySequenceMiImpl();
+
+#endif //TESTLAZYSEQUENCEMIIMPL_H

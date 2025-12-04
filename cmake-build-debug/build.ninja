@@ -145,6 +145,12 @@ build CMakeFiles/tests.dir/test/util/testUtil.cpp.obj: CXX_COMPILER__tests_unsca
   OBJECT_DIR = CMakeFiles\tests.dir
   OBJECT_FILE_DIR = CMakeFiles\tests.dir\test\util
 
+build CMakeFiles/tests.dir/test/TestLazySequenceMiImpl.cpp.obj: CXX_COMPILER__tests_unscanned_Debug C$:/Users/leopo/CLionProjects/3sem/laba3.1/test/TestLazySequenceMiImpl.cpp || cmake_object_order_depends_target_tests
+  DEP_FILE = CMakeFiles\tests.dir\test\TestLazySequenceMiImpl.cpp.obj.d
+  FLAGS = -g -fdiagnostics-color=always
+  OBJECT_DIR = CMakeFiles\tests.dir
+  OBJECT_FILE_DIR = CMakeFiles\tests.dir\test
+
 
 # =============================================================================
 # Link build statements for EXECUTABLE target tests
@@ -153,7 +159,7 @@ build CMakeFiles/tests.dir/test/util/testUtil.cpp.obj: CXX_COMPILER__tests_unsca
 #############################################
 # Link the executable tests.exe
 
-build tests.exe: CXX_EXECUTABLE_LINKER__tests_Debug CMakeFiles/tests.dir/test/testMain.cpp.obj CMakeFiles/tests.dir/test/TestLazySequence.cpp.obj CMakeFiles/tests.dir/test/util/testUtil.cpp.obj
+build tests.exe: CXX_EXECUTABLE_LINKER__tests_Debug CMakeFiles/tests.dir/test/testMain.cpp.obj CMakeFiles/tests.dir/test/TestLazySequence.cpp.obj CMakeFiles/tests.dir/test/util/testUtil.cpp.obj CMakeFiles/tests.dir/test/TestLazySequenceMiImpl.cpp.obj
   FLAGS = -g
   LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
   OBJECT_DIR = CMakeFiles\tests.dir

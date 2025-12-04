@@ -1,6 +1,8 @@
 #include "TestLazySequence.h"
+#include "TestLazySequenceMiImpl.h"
 
 int main() {
-    testLazySequence();
+    //testLazySequence();
+    testLazySequenceMiImpl();
     return 0;
 }

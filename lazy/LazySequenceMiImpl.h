@@ -2,14 +2,16 @@
 #define LAZYSEQUENCE_H
 
 #include "../collection/sequence/ListSequence.h"
+#include "../utils/Optional.h"
 #include <functional>
 #include <optional>
 #include "Ordinal.h"
+#include "memory"
 
 template<typename T>
 class LazySequenceMiImpl {
 private:
-    ListSequence<T> *materialized;
+    ListSequence<T> materialized;
     bool isInfinite;
 
     class Generator {
@@ -20,33 +22,34 @@ private:
 
         virtual bool hasNext() const = 0;
 
-        virtual Generator *clone() const = 0;
+        virtual std::unique_ptr<Generator> clone(LazySequenceMiImpl<T> *owner) const = 0;
     };
 
     class FunctionGenerator : public Generator {
     private:
         LazySequenceMiImpl<T> *_owner;
         size_t generatorArity;
-        std::function<T(ListSequence<T> &)> generator;
+        std::function<T(ListSequence<T> &)> generatorFunction;
 
     public:
         FunctionGenerator(LazySequenceMiImpl<T> *owner, size_t arity,
                           std::function<T(ListSequence<T> &)> gen) {
             _owner = owner;
             generatorArity = arity;
-            generator = gen;
+            generatorFunction = gen;
         }
 
         T getNext() override {
             int size = _owner->getMaterializedCount();
             if (generatorArity > size) throw IndexOutOfRangeException();
 
-            ListSequence<T> items;
+            ListSequence<T> *items;
+            auto _materialized = _owner->materialized;
             if (size > 0) {
-                items = _owner->materialized->getSubSequence(size - generatorArity - 1, size - 1);
+                items = _materialized.getSubSequence(size - generatorArity, size - 1);
             }
 
-            T result = generator(items);
+            T result = generatorFunction(*items);
             return result;
         }
 
@@ -54,317 +57,329 @@ private:
             return true;
         }
 
-        Generator *clone() const override {
-            return new FunctionGenerator(*this);
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T> *owner) const override {
+            return std::make_unique<FunctionGenerator>(owner, generatorArity, generatorFunction);
         }
     };
 
     class AppendGenerator : public Generator {
     private:
-        LazySequenceMiImpl<T> *_owner;
-        LazySequenceMiImpl<T> _other;
-        Generator* originalGenerator;
-        size_t currentPosition;
+        std::shared_ptr<LazySequenceMiImpl<T>> _first;
+        std::shared_ptr<LazySequenceMiImpl<T>> _second;
+        size_t positionInFirst;
+        size_t positionInSecond;
 
     public:
-        AppendGenerator(LazySequenceMiImpl<T> *owner, const LazySequenceMiImpl<T> &other) {
-            originalGenerator = owner->generator;
-            _owner = owner;
-            _other = other;
-            currentPosition = 0;
+        AppendGenerator(const std::shared_ptr<LazySequenceMiImpl<T>> &first,
+                        const std::shared_ptr<LazySequenceMiImpl<T>> &second) {
+            _first = first;
+            _second = second;
+            positionInFirst = 0;
+            positionInSecond = 0;
         }
 
         T getNext() override {
-            if (originalGenerator != nullptr) {
-                if (originalGenerator->hasNext()) {
-                    return originalGenerator->getNext();
-                }
+            Optional<T> firstValue = _first->getOptional(positionInFirst++);
+            if (firstValue.hasValue()) {
+                return firstValue.getValue();
             }
 
-            return _other.get(currentPosition++);
+            return _second->get(positionInSecond++);
         }
 
         bool hasNext() const override {
-            if (originalGenerator != nullptr) {
-                return originalGenerator->hasNext() || _other.size() > Ordinal(currentPosition);
-            } else {
-                return _other.size() > Ordinal(currentPosition);
-            }
+            return _first->size() > Ordinal(positionInFirst) || _second->size() > Ordinal(positionInSecond);
         }
 
-        Generator *clone() const override {
-            return new AppendGenerator(*this);
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T>*) const override {
+            return std::make_unique<AppendGenerator>(_first, _second);
         }
     };
 
     class PrependGenerator : public Generator {
     private:
-        LazySequenceMiImpl<T> *_owner;
-        LazySequenceMiImpl<T> _other;
-        ListSequence<T> *ownerMaterialized;
-        Generator* originalGenerator;
-        size_t currentPosition;
+        std::shared_ptr<LazySequenceMiImpl<T>> _first;
+        std::shared_ptr<LazySequenceMiImpl<T>> _second;
+        size_t positionInFirst;
+        size_t positionInSecond;
 
     public:
-        PrependGenerator(LazySequenceMiImpl<T> *owner, const LazySequenceMiImpl<T> &other) {
-            _owner = owner;
-            _other = other;
-            ownerMaterialized = owner->materialized;
-            owner->materialized = _other.materialized;
-            originalGenerator = owner->generator->clone();
-            currentPosition = 0;
+        PrependGenerator(const std::shared_ptr<LazySequenceMiImpl<T>> &first,
+                         const std::shared_ptr<LazySequenceMiImpl<T>> &second) {
+            _first = first;
+            _second = second;
+            positionInFirst = 0;
+            positionInSecond = 0;
         }
 
         T getNext() override {
-            if (_other.isInfinite) {
-                return _other->generator->getNext();
+            Optional<T> secondValue = _second->getOptional(positionInSecond++);
+            if (secondValue.hasValue()) {
+                return secondValue.getValue();
             }
 
-            if (currentPosition < ownerMaterialized->size()) {
-                return ownerMaterialized->get(currentPosition++);
-            } else {
-                return originalGenerator->getNext();
-            }
+            return _first->get(positionInFirst++);
         }
 
         bool hasNext() const override {
-            return originalGenerator->hasNext() || ownerMaterialized->size() > currentPosition;
+            return _first->size() > Ordinal(positionInFirst) || _second->size() > Ordinal(positionInSecond);
         }
 
-        Generator *clone() const override {
-            return new PrependGenerator(*this);
-        }
-
-        ~PrependGenerator() {
-            delete ownerMaterialized;
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T>*) const override {
+            return std::make_unique<PrependGenerator>(_first, _second);
         }
     };
 
     class InsertAtGenerator : public Generator {
     private:
-        LazySequenceMiImpl<T> *_owner;
-        LazySequenceMiImpl<T> _other;
-        Generator* originalGenerator;
+        std::shared_ptr<LazySequenceMiImpl<T>> _first;
+        std::shared_ptr<LazySequenceMiImpl<T>> _second;
         size_t insertPosition;
-        size_t currentPosition;
-
-        void insertMaterialized() {
-            if (insertPosition < _owner->materialized->size()) {
-                auto afterPosition = _owner->materialized->getSubSequence(insertPosition, _owner->materialized->size() - 1);
-                _owner->materialized = _owner->materialized->getSubSequence(0, insertPosition - 1);
-
-                for (int i = 0; i< _other.materialized->size();i++) {
-                    _owner->materialized->append(_other.materialized[i]);
-                }
-
-                if (!_other.isInfinite) {
-                    for (int i = 0; i< afterPosition->size();i++) {
-                        _owner->materialized->append(afterPosition->get(i));
-                    }
-                } else {
-                    currentPosition = _other.materialized->size();
-                }
-            }
-        }
+        size_t positionInFirst;
+        size_t positionInSecond;
 
     public:
-        InsertAtGenerator(LazySequenceMiImpl<T> *owner, const LazySequenceMiImpl<T> &other, size_t position) {
-            _owner = owner;
-            _other = other;
-            originalGenerator = owner->generator;
+        InsertAtGenerator(const std::shared_ptr<LazySequenceMiImpl<T>> &first,
+                          const std::shared_ptr<LazySequenceMiImpl<T>> &second,
+                          size_t position
+        ) {
+            _first = first;
+            _second = second;
             insertPosition = position;
-            currentPosition = 0;
-            insertMaterialized();
+            positionInFirst = 0;
+            positionInSecond = 0;
         }
 
         T getNext() override {
-            if (insertPosition > _owner->materialized->size()) {
-                return originalGenerator->getNext();
+            if (insertPosition == positionInFirst) {
+                Optional<T> secondValue = _second->getOptional(positionInSecond++);
+                if (secondValue.hasValue()) {
+                    return secondValue.getValue();
+                }
             }
-            if (currentPosition < _other->getMaterializedCount() || _other.isInfinite) {
-                return _other.get(currentPosition++);
-            }
-            return originalGenerator->getNext();
+            return _first->get(positionInFirst++);
         }
 
         bool hasNext() const override {
-            if (originalGenerator != nullptr) {
-                return originalGenerator->hasNext() || _other.size() > Ordinal(currentPosition);
-            } else {
-                return _other.size() > Ordinal(currentPosition);
+            if (insertPosition == positionInFirst) {
+                return _second->size() > Ordinal(positionInSecond) || _first->size() > Ordinal(positionInFirst);
             }
+            return _first->size() > Ordinal(positionInFirst);
         }
 
-        Generator *clone() const override {
-            return new InsertAtGenerator(*this);
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T>*) const override {
+            return std::make_unique<InsertAtGenerator>(_first, _second, insertPosition);
         }
     };
 
     class ReplaceGenerator : public Generator {
     private:
-        LazySequenceMiImpl<T> *_owner;
-        LazySequenceMiImpl<T> pattern;
-        LazySequenceMiImpl<T> replace;
-        Generator *originalGenerator;
+        std::shared_ptr<LazySequenceMiImpl<T>> _sequence;
 
-        int replaceIndex = -1;
+        LazySequenceMiImpl<T> _pattern;
+        std::shared_ptr<LazySequenceMiImpl<T>> _replace;
 
-        bool replaceMaterialized() {
-            auto _materialized = _owner->materialized;
-            int j = 0;
-            int startIndex = -1;
+        size_t sequencePosition = 0;
+        size_t replacePosition = 0;
 
-            for (int i = 0; i < _materialized->size(); i++) {
-                if (_materialized->get(i) == pattern[j]) {
-                    j++;
-                } else {
-                    j = 0;
+
+        bool isShouldReplace() {
+            Optional<T> optionalValue = _sequence->getOptional(sequencePosition);
+            if (!optionalValue.hasValue()) return false;
+            T value = optionalValue.getValue();
+
+            size_t sequenceComparePosition = sequencePosition;
+            size_t patternComparePosition = 0;
+            while (value == _pattern[patternComparePosition]) {
+                patternComparePosition++;
+                sequenceComparePosition++;
+
+                if (patternComparePosition == _pattern.getMaterializedCount()) {
+                    sequencePosition += patternComparePosition;
+                    return true;
                 }
-                if (j == pattern.getMaterializedCount()) {
-                    startIndex = i - j;
-                    break;
-                }
+
+                optionalValue = _sequence->getOptional(sequenceComparePosition);
+                if (!optionalValue.hasValue()) return false;
+                value = optionalValue.getValue();
             }
 
-            if (startIndex == -1) return false;
-
-            for (int i = 0; i < pattern.getMaterializedCount(); i++) {
-                _materialized->remove(startIndex);
-            }
-
-            for (int i = 0; i < replace.getMaterializedCount(); i++) {
-                _materialized->insertAt(startIndex + i, replace[i]);
-            }
-            return true;
+            return false;
         }
 
     public:
-        ReplaceGenerator(LazySequenceMiImpl<T> *owner, const LazySequenceMiImpl<T> &subsequence,
-                         const LazySequenceMiImpl<T> &replacement) {
-            _owner = owner;
-            pattern = subsequence;
-            replace = replacement;
-            originalGenerator = owner->generator;
+        ReplaceGenerator(const std::shared_ptr<LazySequenceMiImpl<T>> &sequence, const LazySequenceMiImpl<T> &pattern,
+                         const std::shared_ptr<LazySequenceMiImpl<T>> &replacement) {
 
-            if (subsequence.isInfinite) throw Exception("Cannot replace infinite subsequence");
-            while (replaceMaterialized()) {}
+            if (pattern.isInfinite) throw Exception("Cannot replace infinite subsequence");
+
+            _sequence = sequence;
+            _pattern = pattern;
+            _replace = replacement;
         }
 
         T getNext() override {
-            if (replaceIndex != -1) {
-                if (replaceIndex >= replace.getMaterializedCount()) {
-                    replaceIndex = -1;
-                } else {
-                    T item = replace[replaceIndex];
-                    replaceIndex++;
-                    return item;
+            if (replacePosition == 0) {
+                if (isShouldReplace()) {
+                    return _replace->get(replacePosition++);
                 }
+                return _sequence->get(sequencePosition++);
             }
-            T newItem = originalGenerator->getNext();
-            _owner->materialized->append(newItem);
-            int i = 0;
-            while (pattern[i] == newItem) {
-                i++;
-                if (i == pattern.getMaterializedCount()) {
-                    break;
-                }
-                newItem = originalGenerator->getNext();
-                _owner->materialized->append(newItem);
+
+            Optional<T> replaceValue = _replace->getOptional(replacePosition++);
+            if (!replaceValue.hasValue()) {
+                replacePosition = 0;
+                return _sequence->get(sequencePosition++);
             }
-            for (int j = 0; j < i; j++) {
-                size_t lastIndex = _owner->materialized->size() - 1;
-                _owner->materialized->remove(lastIndex);
-            }
-            if (i == pattern.getMaterializedCount()) {
-                replaceIndex = 1;
-                return replace[0];
-            }
-            return originalGenerator->getNext();
+
+            return replaceValue.getValue();
+
         }
 
         bool hasNext() const override {
-            return originalGenerator->hasNext();
+            return _sequence->size() > Ordinal(sequencePosition);
         }
 
-        Generator *clone() const override {
-            return new ReplaceGenerator(*this);
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T>*) const override {
+            return std::make_unique<ReplaceGenerator>(_sequence, _pattern, _replace);
         }
     };
 
     class SkipGenerator : public Generator {
     private:
-        LazySequenceMiImpl<T> *_parent;
-        Generator* originalGenerator;
+        std::shared_ptr<LazySequenceMiImpl<T>> _sequence;
         size_t startSkip;
         size_t endSkip;
-        size_t currentPosition;
+        size_t sequencePosition;
 
     public:
-        SkipGenerator(LazySequenceMiImpl<T> *parent, size_t start, size_t end) {
-            _parent = parent;
+        SkipGenerator(std::shared_ptr<LazySequenceMiImpl<T>> sequence, size_t start, size_t end) {
+            _sequence = sequence;
             startSkip = start;
             endSkip = end;
-            currentPosition = 0;
+            sequencePosition = 0;
         }
 
         T getNext() override {
-            while (currentPosition >= startSkip && currentPosition <= endSkip) {
-                _parent->get(currentPosition);
-                currentPosition++;
+            if (sequencePosition == startSkip) {
+                sequencePosition = endSkip + 1;
             }
-
-            if (currentPosition >= _parent->materialized->size()) {
-                throw IndexOutOfRangeException();
-            }
-
-            return _parent->get(currentPosition++);
+            return _sequence->get(sequencePosition++);
         }
 
         bool hasNext() const override {
-            return currentPosition < _parent->materialized->size() ||
-                   _parent->generator != nullptr;
+            if (sequencePosition == startSkip) {
+                return _sequence->size() > endSkip + 1;
+            }
+            return _sequence->size() > sequencePosition;
         }
 
-        Generator *clone() const override {
-            return new SkipGenerator(*this);
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T>*) const override {
+            return std::make_unique<SkipGenerator>(_sequence, startSkip, endSkip);
         }
     };
 
+    class WhereGenerator : public Generator {
+    private:
+        std::shared_ptr<LazySequenceMiImpl<T>> _sequence;
+        std::function<bool(T)> _predicate;
+
+        size_t sequencePosition;
+
+    public:
+
+        WhereGenerator(std::shared_ptr<LazySequenceMiImpl<T>> sequence, std::function<bool(T)> predicate) {
+            _sequence = sequence;
+            _predicate = predicate;
+            sequencePosition = 0;
+        }
+
+        T getNext() override {
+            T value = _sequence->get(sequencePosition++);
+            while (!_predicate(value)) {
+                value = _sequence->get(sequencePosition++);
+            }
+            return value;
+        }
+
+        bool hasNext() const override {
+            return _sequence->size() > Ordinal(sequencePosition);
+        }
+
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T>*) const override {
+            return std::make_unique<WhereGenerator>(_sequence, _predicate);
+        }
+
+    };
+
+    template <class R>
+    class MapGenerator : public Generator {
+    private:
+        std::shared_ptr<LazySequenceMiImpl<T>> _sequence;
+        std::function<R(T)> _transform;
+
+        size_t sequencePosition;
+
+    public:
+
+        MapGenerator(std::shared_ptr<LazySequenceMiImpl<T>> sequence, std::function<R(T)> transform) {
+            _sequence = sequence;
+            _transform = transform;
+            sequencePosition = 0;
+        }
+
+        T getNext() override {
+            T value = _sequence->get(sequencePosition++);
+            return _transform(value);
+        }
+
+        bool hasNext() const override {
+            return _sequence->size() > Ordinal(sequencePosition);
+        }
+
+        std::unique_ptr<Generator> clone(LazySequenceMiImpl<T>*) const override {
+            return std::make_unique<MapGenerator>(_sequence, _transform);
+        }
+
+    };
+
 private:
-    Generator *generator;
+    std::unique_ptr<Generator> generator;
 
 public:
     LazySequenceMiImpl() {
-        materialized = new ListSequence<T>();
+        materialized = ListSequence<T>();
         generator = nullptr;
         isInfinite = false;
     }
 
 
     LazySequenceMiImpl(const ListSequence<T> &items) {
-        materialized = new ListSequence<T>(items);
+        materialized = ListSequence<T>(items);
         generator = nullptr;
         isInfinite = false;
     }
 
     LazySequenceMiImpl(std::initializer_list<T> items) {
-        materialized = new ListSequence<T>(items);
+        materialized = ListSequence<T>(items);
         generator = nullptr;
         isInfinite = false;
     }
 
-    LazySequenceMiImpl(std::function<T(ListSequence<T> &)> generatorFunc, size_t arity,
-                       const ListSequence<T> &initial = ListSequence<T>()) {
-        materialized = new ListSequence<T>(initial);
+    LazySequenceMiImpl(std::function<T(ListSequence<T> &)> generatorFunc,
+                       size_t arity,
+                       ListSequence<T> items = ListSequence<T>()
+    ) {
+        materialized = ListSequence<T>(items);
         isInfinite = true;
-        generator = new FunctionGenerator(this, arity, generatorFunc);
+        generator = std::make_unique<FunctionGenerator>(this, arity, generatorFunc);
     }
 
     LazySequenceMiImpl(const LazySequenceMiImpl &other) {
-        materialized = new ListSequence<T>(*other.materialized);
+        materialized = ListSequence<T>(other.materialized);
         isInfinite = other.isInfinite;
         if (other.generator) {
-            generator = other.generator->clone();
+            generator = other.generator->clone(this);
         } else {
             generator = nullptr;
         }
@@ -372,14 +387,11 @@ public:
 
     LazySequenceMiImpl &operator=(const LazySequenceMiImpl &other) {
         if (this != &other) {
-            delete materialized;
-            delete generator;
-
-            materialized = new ListSequence<T>(*other.materialized);
+            materialized = ListSequence<T>(other.materialized);
             isInfinite = other.isInfinite;
 
             if (other.generator) {
-                generator = other.generator->clone();
+                generator = other.generator->clone(this);
             } else {
                 generator = nullptr;
             }
@@ -388,87 +400,122 @@ public:
     }
 
     T get(size_t index) {
-        if (index < materialized->size()) {
-            return materialized->get(index);
+        if (index < materialized.size()) {
+            return materialized.get(index);
         }
         if (generator == nullptr) {
             throw IndexOutOfRangeException();
         }
 
-        while (materialized->size() <= index) {
+        while (materialized.size() <= index) {
+            if (!generator->hasNext()) {
+                throw IndexOutOfRangeException();
+            }
             T nextItem = generator->getNext();
-            materialized->append(nextItem);
+            materialized.append(nextItem);
         }
 
-        return materialized->get(index);
+        return materialized.get(index);
+    }
+
+    Optional<T> getOptional(size_t index) {
+        try {
+            T value = get(index);
+            return Optional(value);
+        } catch (Exception &e) {
+            return Optional<T>();
+        }
     }
 
     T getFirst() {
-        if (materialized->size() == 0 && generator != nullptr) {
+        if (materialized.size() == 0 && generator != nullptr) {
             return get(0);
         }
-        if (materialized->size() == 0) {
+        if (materialized.size() == 0) {
             throw IndexOutOfRangeException();
         }
-        return materialized->get(0);
+        return materialized.get(0);
     }
 
     T getLast() {
         if (isInfinite) {
             throw Exception("Cannot get last element of infinite sequence");
         }
-        if (materialized->size() == 0) {
+        if (materialized.size() == 0) {
             throw IndexOutOfRangeException();
         }
-        return materialized->get(materialized->size() - 1);
+        return materialized.get(materialized.size() - 1);
     }
 
-    LazySequenceMiImpl<T> skip(size_t start, size_t end) {
+private:
+    std::shared_ptr<LazySequenceMiImpl<T>> createFromGenerator(const Generator &newGenerator, bool infinite) const {
         LazySequenceMiImpl<T> result;
-        result.generator = new SkipGenerator(this, start, end);
-        result.isInfinite = this->isInfinite;
-        return result;
+        result.generator = newGenerator.clone(&result);
+        result.materialized = ListSequence<T>();
+        result.isInfinite = infinite;
+
+        return std::make_shared<LazySequenceMiImpl>(result);
     }
 
-    LazySequenceMiImpl<T>* append(const LazySequenceMiImpl<T> &other) {
-        generator = new AppendGenerator(this, other);
-        return this;
+public:
+    std::shared_ptr<LazySequenceMiImpl<T>> skip(size_t start, size_t end) {
+        return createFromGenerator(
+                SkipGenerator(std::make_shared<LazySequenceMiImpl<T>>(*this), start, end),
+                isInfinite
+        );
     }
 
-    LazySequenceMiImpl<T>* append(const T &item) {
+    std::shared_ptr<LazySequenceMiImpl<T>> append(const LazySequenceMiImpl<T> &other) const {
+        return createFromGenerator(
+                AppendGenerator(std::make_shared<LazySequenceMiImpl<T>>(*this),
+                                std::make_shared<LazySequenceMiImpl<T>>(other)),
+                isInfinite || other.isInfinite
+        );
+    }
+
+    std::shared_ptr<LazySequenceMiImpl<T>> append(const T &item) {
         return append(LazySequenceMiImpl<T>({item}));
     }
 
-    LazySequenceMiImpl<T>* prepend(const LazySequenceMiImpl<T> &other) {
-        generator = new PrependGenerator(this, other);
-        return this;
+    std::shared_ptr<LazySequenceMiImpl<T>> prepend(const LazySequenceMiImpl<T> &other) {
+        return createFromGenerator(
+                PrependGenerator(std::make_shared<LazySequenceMiImpl<T>>(*this),
+                                 std::make_shared<LazySequenceMiImpl<T>>(other)),
+                isInfinite || other.isInfinite
+        );
     }
 
-    LazySequenceMiImpl<T>* prepend(const T &item) {
+    std::shared_ptr<LazySequenceMiImpl<T>> prepend(const T &item) {
         return prepend(LazySequenceMiImpl<T>({item}));
     }
 
-    LazySequenceMiImpl<T> insertAt(size_t index, const LazySequenceMiImpl<T> &sequence) {
-        auto g = new InsertAtGenerator(this, sequence, index);
-        generator = g;
-        return this;
-
+    std::shared_ptr<LazySequenceMiImpl<T>> insertAt(size_t index, const LazySequenceMiImpl<T> &sequence) {
+        return createFromGenerator(
+                InsertAtGenerator(std::make_shared<LazySequenceMiImpl<T>>(*this),
+                                  std::make_shared<LazySequenceMiImpl<T>>(sequence), index),
+                isInfinite || sequence.isInfinite
+        );
     }
 
-    LazySequenceMiImpl<T> insertAt(size_t index, const T &item) {
+    std::shared_ptr<LazySequenceMiImpl<T>> insertAt(size_t index, const T &item) {
         return insertAt(index, LazySequenceMiImpl<T>({item}));
     }
 
-    LazySequenceMiImpl<T>* replace(const LazySequenceMiImpl<T> &subsequence, const LazySequenceMiImpl<T> &replacement) {
-        generator = new ReplaceGenerator(this, subsequence, replacement);
-        return this;
+    std::shared_ptr<LazySequenceMiImpl<T>>
+    replace(const LazySequenceMiImpl<T> &pattern, const LazySequenceMiImpl<T> &replacement) {
+        return createFromGenerator(
+                ReplaceGenerator(std::make_shared<LazySequenceMiImpl<T>>(*this),
+                                 pattern,
+                                 std::make_shared<LazySequenceMiImpl<T>>(replacement)),
+                isInfinite || replacement.isInfinite
+        );
     }
 
-    LazySequenceMiImpl<T>* replace(const T &item, const T &replacement) {
+    std::shared_ptr<LazySequenceMiImpl<T>> replace(const T &item, const T &replacement) {
         return prepend(LazySequenceMiImpl<T>({item}), LazySequenceMiImpl<T>({replacement}));
     }
 
-    LazySequenceMiImpl<T> getSubsequence(size_t start, size_t end) {
+    std::shared_ptr<LazySequenceMiImpl<T>> getSubsequence(size_t start, size_t end) {
         if (end < start) {
             throw Exception("End index must be >= start index");
         }
@@ -478,67 +525,34 @@ public:
             subItems.append(this->get(i));
         }
 
-        return LazySequenceMiImpl<T>(subItems);
+        return std::make_shared<LazySequenceMiImpl<T>>(subItems);
     }
 
-    template<typename T2>
-    LazySequenceMiImpl<T2> map(std::function<T2(T)> mapper) {
-        ListSequence<T2> newItems;
-        for (size_t i = 0; i < materialized->size(); i++) {
-            newItems.append(mapper(materialized->get(i)));
-        }
+    template<typename R>
+    std::shared_ptr<LazySequenceMiImpl<R>> map(std::function<R(T)> transform) {
+        LazySequenceMiImpl<R> result;
+        result.generator = std::make_unique<MapGenerator<R>>(std::make_shared<LazySequenceMiImpl<T>>(*this), transform);
+        result.materialized = ListSequence<R>();
+        result.isInfinite = isInfinite;
 
-        if (generator != nullptr) {
-            auto mapGenerator = [mapper, this](ListSequence<T2> &) -> T2 {
-                T nextItem = generator->getNext();
-                materialized->append(nextItem);
-                return mapper(nextItem);
-            };
-
-            LazySequenceMiImpl<T2> result(mapGenerator, 1, newItems);
-            return result;
-        }
-
-        return LazySequenceMiImpl<T2>(newItems);
+        return std::make_shared<LazySequenceMiImpl<R>>(result);
     }
 
-    LazySequenceMiImpl<T> where(std::function<bool(T)> predicate) {
-        ListSequence<T> newItems;
-        for (size_t i = 0; i < materialized->size(); i++) {
-            T item = materialized->get(i);
-            if (predicate(item)) {
-                newItems.append(item);
-            }
-        }
+    std::shared_ptr<LazySequenceMiImpl<T>> where(std::function<bool(T)> predicate) {
+        return createFromGenerator(WhereGenerator(std::make_shared<LazySequenceMiImpl<T>>(*this), predicate), isInfinite);
 
-        if (generator != nullptr) {
-            auto whereGenerator = [predicate, this](ListSequence<T> &) -> T {
-                T nextItem = generator->getNext();
-                materialized->append(nextItem);
-                while (!predicate(nextItem)) {
-                    nextItem = generator->getNext();
-                    materialized->append(nextItem);
-                }
-                return nextItem;
-            };
-
-            LazySequenceMiImpl<T> result(whereGenerator, 1, newItems);
-            return result;
-        }
-
-        return LazySequenceMiImpl<T>(newItems);
     }
 
     size_t getMaterializedCount() const {
-        return materialized->size();
+        return materialized.size();
     }
 
     bool isEmpty() const {
-        return materialized->size() == 0 && (generator == nullptr || !generator->hasNext());
+        return materialized.size() == 0 && (generator == nullptr || !generator->hasNext());
     }
 
     Ordinal size() const {
-        if (isInfinite) {
+        if (generator && generator->hasNext()) {
             return Ordinal();
         } else {
             return Ordinal(getMaterializedCount());
@@ -551,11 +565,6 @@ public:
 
     T operator[](size_t index) {
         return get(index);
-    }
-
-    ~LazySequenceMiImpl() {
-        delete materialized;
-        delete generator;
     }
 };
 
