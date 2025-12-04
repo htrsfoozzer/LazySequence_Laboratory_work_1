@@ -26,6 +26,10 @@ void printHelp() {
     std::cout << "|                                                                     |" << std::endl;
     std::cout << "| currentTape: show current state of the tape                         |" << std::endl;
     std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| setTapeLimit: set new limit of tape length                          |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
+    std::cout << "| tapeLimit: show tape limit of current markov machine                |" << std::endl;
+    std::cout << "|                                                                     |" << std::endl;
     std::cout << "| exit: quit the program                                              |" << std::endl;
     std::cout << "+---------------------------------------------------------------------+" << std::endl;
 }

@@ -20,6 +20,8 @@ static Array<std::string> allowedOperations(
                 "addRule",
                 "showRules",
                 "currentTape",
+                "tapeLimit",
+                "setTapeLimit",
                 "exit"
         }
 );
