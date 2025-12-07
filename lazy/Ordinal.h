@@ -1,5 +1,5 @@
-#ifndef CARDINAL_H
-#define CARDINAL_H
+#ifndef ORDINAL_H
+#define ORDINAL_H
 
 #include "../utils/exceptions/Exception.h"
 #include <iostream>
@@ -112,4 +112,4 @@ public:
     }
 };
 
-#endif //CARDINAL_H
+#endif //ORDINAL_H

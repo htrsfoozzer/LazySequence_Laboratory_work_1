@@ -1,6 +1,0 @@
-#ifndef LABA3_1_TESTLAZYSEQUENCE_H
-#define LABA3_1_TESTLAZYSEQUENCE_H
-
-void testLazySequence();
-
-#endif //LABA3_1_TESTLAZYSEQUENCE_H

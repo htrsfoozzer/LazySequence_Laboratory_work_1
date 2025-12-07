@@ -1,7 +1,7 @@
 #ifndef LABA4_TESTUTIL_H
 #define LABA4_TESTUTIL_H
 
-#include "iostream"
+#include <iostream>
 
 template<typename T>
 void assertEqual(const T& expected, const T& actual, const std::string& message) {
@@ -14,10 +14,6 @@ void assertEqual(const T& expected, const T& actual, const std::string& message)
         std::cout << "Actual: " << actual << std::endl << std::endl;
     }
 }
-
-void assertTrue(bool condition, const std::string& message);
-
-void assertFalse(bool condition, const std::string& message);
 
 
 #endif //LABA4_TESTUTIL_H

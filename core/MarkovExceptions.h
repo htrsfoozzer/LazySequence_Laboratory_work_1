@@ -1,5 +1,5 @@
-#ifndef LABA3_1_STOPEXCEPTION_H
-#define LABA3_1_STOPEXCEPTION_H
+#ifndef MARKOV_EXCEPTIONS_H
+#define MARKOV_EXCEPTIONS_H
 
 #include "../utils/exceptions/Exception.h"
 
@@ -8,9 +8,9 @@ public:
     FinishedException(): Exception("Execution has been finished") {};
 };
 
-class IterationsLimitException : public Exception {
+class TapeLengthLimitReachedException: public Exception {
 public:
-    IterationsLimitException(): Exception("Iteration limit has bean reached") {};
+    TapeLengthLimitReachedException(): Exception("Tape length limit reached!") {};
 };
 
-#endif //LABA3_1_STOPEXCEPTION_H
+#endif // MARKOV_EXCEPTIONS_H

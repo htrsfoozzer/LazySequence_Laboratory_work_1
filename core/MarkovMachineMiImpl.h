@@ -5,8 +5,6 @@
 #include "MarkovExceptions.h"
 #include "Rule.h"
 #include "Result.h"
-#include <string>
-#include "../utils/exceptions/TapeLengthLimitReachedException.h"
 
 class MarkovMachineMiImpl {
 private:

@@ -1,8 +1,6 @@
 #ifndef LABA3_1_RESULT_H
 #define LABA3_1_RESULT_H
 
-#include <string>
-
 struct Result {
     ListSequence<std::string> data;
 

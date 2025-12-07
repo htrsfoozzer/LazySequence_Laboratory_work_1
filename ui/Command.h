@@ -1,7 +1,6 @@
 #ifndef LABA4_COMMAND_H
 #define LABA4_COMMAND_H
 
-#include "string"
 #include "../collection/array/Array.h"
 
 class Command {

@@ -1,8 +1,6 @@
 #ifndef LABA3_1_RULE_H
 #define LABA3_1_RULE_H
 
-#include <iostream>
-
 struct Rule {
     std::string pattern;
     std::string replacement;
